@@ -179,6 +179,8 @@
     accent-color: var(--accent);
   }
   .consent a { color: var(--accent); }
+  .consent strong { color: var(--ink); }
+  .consent + .consent { margin-top: 12px; }
 
   /* ---------- Buttons ---------- */
 
@@ -685,7 +687,7 @@
 
   /* `span` is how many of the 4 grid columns the field occupies. */
   /* Every entry here is REQUIRED - validate() rejects any empty value. The
-     SMS/email consent checkbox is deliberately not in this array: TCPA forbids
+     text and email/phone consent checkboxes are deliberately not in this array: TCPA forbids
      making consent a condition of booking. It would also break in a way that
      is easy to miss - a checkbox's .value is "on" whether or not it is ticked,
      so validate() would pass and every visitor would be recorded as opted in.
@@ -718,17 +720,34 @@
      page is edited. Bump CONSENT_VERSION whenever the wording changes - the
      wording is also what gets registered with the carriers for A2P 10DLC, so
      the two must not drift apart. */
+  /* Two separate, optional boxes: texts (SMS/RCS) and email & phone calls.
+     Carriers require text consent to stand on its own, so it is never bundled
+     with email or calls. smsOptIn is still sent as sms_email_opt_in, the field
+     the booking scenario turns into "Texts OK" - it now means texts only.
+     The Privacy and Terms links are absolute so they match, character for
+     character, the URLs registered on the Twilio sender profile. */
+  var PRIVACY_URL = 'https://gregoryjack1979-cpu.github.io/Bathroom-Excellence-Form-/privacy.html';
+  var TERMS_URL = 'https://gregoryjack1979-cpu.github.io/Bathroom-Excellence-Form-/terms.html';
   var smsOptIn = false;
   var smsOptInAt = null;
-  var CONSENT_VERSION = '2026-08-v2';
+  var emailOptIn = false;
+  var emailOptInAt = null;
+  var CONSENT_VERSION = '2026-12-v3';
   var CONSENT_HTML =
-    'I agree to receive SMS and email communications from Bathroom Excellence ' +
-    'regarding my booking request. Consent is not a condition of purchase. ' +
-    'Message frequency varies. Message and data rates may apply. Reply STOP to ' +
-    'cancel or HELP for assistance. You can unsubscribe from emails at any time. ' +
-    'View our <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a> ' +
-    'and <a href="privacy.html#sms-terms" target="_blank" rel="noopener">SMS Terms</a>.';
+    '<strong>Text messages:</strong> I agree to receive text messages (SMS/RCS) ' +
+    'from Bathroom Excellence at the phone number provided about my booking ' +
+    'request, appointment reminders and project updates. Consent is not a ' +
+    'condition of purchase. Message frequency varies. Message and data rates ' +
+    'may apply. Reply STOP to opt out or HELP for help. View our ' +
+    '<a href="' + PRIVACY_URL + '" target="_blank" rel="noopener">Privacy Policy</a> ' +
+    'and <a href="' + TERMS_URL + '" target="_blank" rel="noopener">SMS Terms</a>.';
   var CONSENT_TEXT = CONSENT_HTML.replace(/<[^>]+>/g, '');
+  var EMAIL_CONSENT_HTML =
+    '<strong>Email and phone calls:</strong> I agree to receive emails and ' +
+    'phone calls from Bathroom Excellence about my booking request and project. ' +
+    'Consent is not a condition of purchase. You can unsubscribe from emails at ' +
+    'any time.';
+  var EMAIL_CONSENT_TEXT = EMAIL_CONSENT_HTML.replace(/<[^>]+>/g, '');
   var startedAt = new Date().toISOString();
 
   /* Questions currently in play. Recomputed constantly, because choosing
@@ -989,20 +1008,27 @@
     /* Optional by design - see the note on CONTACT_FIELDS. validate() never
        looks at it, so the form submits and books normally when it is left
        unticked; the visitor simply gets no automated outreach. */
-    var consent = el('label', 'consent');
-    var consentBox = document.createElement('input');
-    consentBox.type = 'checkbox';
-    consentBox.name = 'smsOptIn';
-    consentBox.checked = smsOptIn;
-    consentBox.addEventListener('change', function () {
-      smsOptIn = this.checked;
-      smsOptInAt = this.checked ? new Date().toISOString() : null;
+    function consentRow(name, html, checked, onChange) {
+      var row = el('label', 'consent');
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.name = name;
+      box.checked = checked;
+      box.addEventListener('change', function () { onChange(this.checked); });
+      var copy = el('span');
+      copy.innerHTML = html;
+      row.appendChild(box);
+      row.appendChild(copy);
+      form.appendChild(row);
+    }
+    consentRow('smsOptIn', CONSENT_HTML, smsOptIn, function (on) {
+      smsOptIn = on;
+      smsOptInAt = on ? new Date().toISOString() : null;
     });
-    var consentCopy = el('span');
-    consentCopy.innerHTML = CONSENT_HTML;
-    consent.appendChild(consentBox);
-    consent.appendChild(consentCopy);
-    form.appendChild(consent);
+    consentRow('emailOptIn', EMAIL_CONSENT_HTML, emailOptIn, function (on) {
+      emailOptIn = on;
+      emailOptInAt = on ? new Date().toISOString() : null;
+    });
 
     var err = el('p', 'err');
     err.hidden = true;
@@ -1020,6 +1046,8 @@
       CONTACT_FIELDS.forEach(function (f) { contact[f.name] = form.elements[f.name].value.trim(); });
       smsOptIn = form.elements.smsOptIn.checked;
       if (smsOptIn && !smsOptInAt) smsOptInAt = new Date().toISOString();
+      emailOptIn = form.elements.emailOptIn.checked;
+      if (emailOptIn && !emailOptInAt) emailOptInAt = new Date().toISOString();
       submitLead();
     });
 
@@ -1093,6 +1121,9 @@
       consent_text_version: CONSENT_VERSION,
       consent_text: CONSENT_TEXT,
       consent_captured_at: smsOptInAt,
+      email_phone_opt_in: emailOptIn,
+      email_phone_consent_text: EMAIL_CONSENT_TEXT,
+      email_phone_consent_captured_at: emailOptInAt,
       attribution: attribution(),
       page: { url: window.location.href, referrer: document.referrer || null }
     };
@@ -1362,6 +1393,7 @@
       /* Advisory only: the booking scenario may ADD the consent tag from this,
          never remove it. Only a STOP reply revokes consent. */
       sms_email_opt_in: String(smsOptIn),
+      email_phone_opt_in: String(emailOptIn),
       notes: 'Self-booked online. No call notes.',
       s_urgency: String(pts('urgency')),
       s_quotes: String(pts('otherQuotes')),
