@@ -687,7 +687,7 @@
 
   /* `span` is how many of the 4 grid columns the field occupies. */
   /* Every entry here is REQUIRED - validate() rejects any empty value. The
-     text and email/phone consent checkboxes are deliberately not in this array: TCPA forbids
+     text, email and phone-call consent checkboxes are deliberately not in this array: TCPA forbids
      making consent a condition of booking. It would also break in a way that
      is easy to miss - a checkbox's .value is "on" whether or not it is ticked,
      so validate() would pass and every visitor would be recorded as opted in.
@@ -720,9 +720,9 @@
      page is edited. Bump CONSENT_VERSION whenever the wording changes - the
      wording is also what gets registered with the carriers for A2P 10DLC, so
      the two must not drift apart. */
-  /* Two separate, optional boxes: texts (SMS/RCS) and email & phone calls.
-     Carriers require text consent to stand on its own, so it is never bundled
-     with email or calls. smsOptIn is still sent as sms_email_opt_in, the field
+  /* Three separate, optional boxes: texts (SMS/RCS), email, and phone calls.
+     Twilio's RCS review requires each channel to have its own consent, so
+     none of them is ever bundled with another. smsOptIn is still sent as sms_email_opt_in, the field
      the booking scenario turns into "Texts OK" - it now means texts only.
      The Privacy and Terms links are absolute so they match, character for
      character, the URLs registered on the Twilio sender profile. */
@@ -732,7 +732,9 @@
   var smsOptInAt = null;
   var emailOptIn = false;
   var emailOptInAt = null;
-  var CONSENT_VERSION = '2026-12-v3';
+  var callOptIn = false;
+  var callOptInAt = null;
+  var CONSENT_VERSION = '2026-12-v4';
   var CONSENT_HTML =
     '<strong>Text messages:</strong> I agree to receive text messages (SMS/RCS) ' +
     'from Bathroom Excellence at the phone number provided about my booking ' +
@@ -743,11 +745,16 @@
     'and <a href="' + TERMS_URL + '" target="_blank" rel="noopener">SMS Terms</a>.';
   var CONSENT_TEXT = CONSENT_HTML.replace(/<[^>]+>/g, '');
   var EMAIL_CONSENT_HTML =
-    '<strong>Email and phone calls:</strong> I agree to receive emails and ' +
-    'phone calls from Bathroom Excellence about my booking request and project. ' +
-    'Consent is not a condition of purchase. You can unsubscribe from emails at ' +
-    'any time.';
+    '<strong>Email:</strong> I agree to receive emails from Bathroom Excellence ' +
+    'about my booking request and project. Consent is not a condition of ' +
+    'purchase. You can unsubscribe at any time.';
   var EMAIL_CONSENT_TEXT = EMAIL_CONSENT_HTML.replace(/<[^>]+>/g, '');
+  var CALL_CONSENT_HTML =
+    '<strong>Phone calls:</strong> I agree to receive phone calls from ' +
+    'Bathroom Excellence at the phone number provided about my booking request ' +
+    'and project. Consent is not a condition of purchase. You can ask us to ' +
+    'stop calling at any time.';
+  var CALL_CONSENT_TEXT = CALL_CONSENT_HTML.replace(/<[^>]+>/g, '');
   var startedAt = new Date().toISOString();
 
   /* Questions currently in play. Recomputed constantly, because choosing
@@ -1029,6 +1036,10 @@
       emailOptIn = on;
       emailOptInAt = on ? new Date().toISOString() : null;
     });
+    consentRow('callOptIn', CALL_CONSENT_HTML, callOptIn, function (on) {
+      callOptIn = on;
+      callOptInAt = on ? new Date().toISOString() : null;
+    });
 
     var err = el('p', 'err');
     err.hidden = true;
@@ -1048,6 +1059,8 @@
       if (smsOptIn && !smsOptInAt) smsOptInAt = new Date().toISOString();
       emailOptIn = form.elements.emailOptIn.checked;
       if (emailOptIn && !emailOptInAt) emailOptInAt = new Date().toISOString();
+      callOptIn = form.elements.callOptIn.checked;
+      if (callOptIn && !callOptInAt) callOptInAt = new Date().toISOString();
       submitLead();
     });
 
@@ -1121,9 +1134,12 @@
       consent_text_version: CONSENT_VERSION,
       consent_text: CONSENT_TEXT,
       consent_captured_at: smsOptInAt,
-      email_phone_opt_in: emailOptIn,
-      email_phone_consent_text: EMAIL_CONSENT_TEXT,
-      email_phone_consent_captured_at: emailOptInAt,
+      email_opt_in: emailOptIn,
+      email_consent_text: EMAIL_CONSENT_TEXT,
+      email_consent_captured_at: emailOptInAt,
+      phone_call_opt_in: callOptIn,
+      phone_call_consent_text: CALL_CONSENT_TEXT,
+      phone_call_consent_captured_at: callOptInAt,
       attribution: attribution(),
       page: { url: window.location.href, referrer: document.referrer || null }
     };
@@ -1393,7 +1409,8 @@
       /* Advisory only: the booking scenario may ADD the consent tag from this,
          never remove it. Only a STOP reply revokes consent. */
       sms_email_opt_in: String(smsOptIn),
-      email_phone_opt_in: String(emailOptIn),
+      email_opt_in: String(emailOptIn),
+      phone_call_opt_in: String(callOptIn),
       notes: 'Self-booked online. No call notes.',
       s_urgency: String(pts('urgency')),
       s_quotes: String(pts('otherQuotes')),
